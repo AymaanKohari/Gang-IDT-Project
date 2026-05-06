@@ -1,0 +1,201 @@
+{% extends "base.html" %}
+{% block title %} – Dashboard{% endblock %}
+
+{% block content %}
+<div class="dashboard-layout">
+
+  <!-- ── LEFT: METRICS SIDEBAR ── -->
+  <aside class="metrics-sidebar">
+    <div class="sidebar-label">POLLUTION METRICS</div>
+
+    <div class="metric-card" style="--accent:#f97316">
+      <div class="metric-name">Overall DQ Index</div>
+      <div class="metric-value" style="color:#f97316">142</div>
+      <div class="metric-sub">Poor — National Average</div>
+      <div class="metric-bar"><div class="metric-fill" style="width:65%;background:#f97316"></div></div>
+    </div>
+
+    <div class="metric-card" style="--accent:#22c55e">
+      <div class="metric-name">Active Stations</div>
+      <div class="metric-value" style="color:#22c55e">54<span style="font-size:14px;color:#475569">/60</span></div>
+      <div class="metric-sub">Online &amp; Reporting</div>
+      <div class="metric-bar"><div class="metric-fill" style="width:90%;background:#22c55e"></div></div>
+    </div>
+
+    <div class="metric-card" style="--accent:#ef4444">
+      <div class="metric-name">Critical Zones</div>
+      <div class="metric-value" style="color:#ef4444">3</div>
+      <div class="metric-sub">Require Immediate Action</div>
+      <div class="metric-bar"><div class="metric-fill" style="width:30%;background:#ef4444"></div></div>
+    </div>
+
+    <div class="metric-card" style="--accent:#3b82f6">
+      <div class="metric-name">Clean Stretch</div>
+      <div class="metric-value" style="color:#3b82f6">280<span style="font-size:14px;color:#475569"> km</span></div>
+      <div class="metric-sub">Gangotri → Kanpur</div>
+      <div class="metric-bar"><div class="metric-fill" style="width:55%;background:#3b82f6"></div></div>
+    </div>
+
+    <div class="metric-card" style="--accent:#a855f7">
+      <div class="metric-name">Avg BOD (mg/L)</div>
+      <div class="metric-value" style="color:#a855f7">7.8</div>
+      <div class="metric-sub">Safe limit: &lt; 3 mg/L</div>
+      <div class="metric-bar"><div class="metric-fill" style="width:78%;background:#a855f7"></div></div>
+    </div>
+  </aside>
+
+  <!-- ── CENTER: MAP + CHART ── -->
+  <section class="main-panel">
+    <!-- Mini Leaflet Map -->
+    <div class="map-container">
+      <div id="dashMap" style="width:100%;height:100%;"></div>
+    </div>
+
+    <!-- Trend Chart -->
+    <div class="chart-container">
+      <div class="chart-header">
+        <span class="chart-title">Pollution Trend (Last 7 Days)</span>
+        <div class="chart-station-select">
+          <label>Station:</label>
+          <select id="trendStation" onchange="loadTrend()">
+            {% for s in stations %}
+            <option value="{{ s.id }}" {% if s.id==6 %}selected{% endif %}>{{ s.name }}</option>
+            {% endfor %}
+          </select>
+        </div>
+        <div class="chart-legend">
+          <span class="leg-item"><span class="leg-dot" style="background:#22c55e"></span>BOD</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#eab308"></span>CO</span>
+          <span class="leg-item"><span class="leg-dot" style="background:#f97316"></span>Coliform</span>
+        </div>
+      </div>
+      <canvas id="trendChart" height="90"></canvas>
+    </div>
+  </section>
+
+  <!-- ── RIGHT: LIVE PANEL ── -->
+  <aside class="live-sidebar">
+    <div class="sidebar-label">REAL-TIME METRICS</div>
+
+    <!-- DQ Gauge -->
+    <div class="gauge-card">
+      <div class="gauge-label">Overall Ganga DQ Index</div>
+      <div class="gauge-track">
+        <div class="gauge-segment" style="background:#22c55e"></div>
+        <div class="gauge-segment" style="background:#eab308"></div>
+        <div class="gauge-segment" style="background:#f97316"></div>
+        <div class="gauge-segment" style="background:#ef4444"></div>
+        <div class="gauge-needle" style="left:65%"></div>
+      </div>
+      <div class="gauge-value" style="color:#f97316">142</div>
+      <div class="gauge-sub">(Poor)</div>
+    </div>
+
+    <!-- Active stations mini stat -->
+    <div class="stat-pill">
+      <div>
+        <div style="font-size:10px;color:#64748b">Active Stations</div>
+      </div>
+      <div style="font-size:26px;font-weight:700;color:#22c55e">54<span style="font-size:13px;color:#475569">/60</span></div>
+    </div>
+
+    <!-- Alerts -->
+    <div class="sidebar-label" style="margin-top:10px">RECENT ALERTS</div>
+    <div class="alerts-list">
+      {% for a in alerts %}
+      <div class="alert-item sev-{{ a.severity }}">
+        <div class="alert-icon">▲</div>
+        <div class="alert-body">
+          <div class="alert-title">{{ a.station }}: <span class="alert-type">{{ a.type }}</span></div>
+          <div class="alert-meta">{{ a.value }} &nbsp;·&nbsp; {{ a.time }}</div>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <a href="/challenges" class="challenge-cta">
+      🏆 View Student Challenges →
+    </a>
+  </aside>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+// ── Dashboard Map ──
+const map = L.map('dashMap', { zoomControl: true, scrollWheelZoom: false }).setView([26.5, 82], 5);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png', {
+  attribution: '© OpenStreetMap © CARTO', maxZoom: 18
+}).addTo(map);
+
+const statusColor = { good: '#22c55e', moderate: '#eab308', poor: '#f97316', verypoor: '#ef4444' };
+
+const stations = {{ stations | tojson }};
+stations.forEach(s => {
+  const color = statusColor[s.status] || '#94a3b8';
+  const marker = L.circleMarker([s.lat, s.lng], {
+    radius: 8, fillColor: color, color: color,
+    weight: 2, opacity: 1, fillOpacity: 0.9
+  }).addTo(map);
+  marker.bindPopup(`
+    <div style="color:#e2e8f0;min-width:140px">
+      <b style="font-size:13px">${s.name}</b><br>
+      <span style="color:#94a3b8;font-size:11px">${s.state}</span>
+      <div id="popup-data-${s.id}" style="margin-top:6px;font-size:11px">Loading...</div>
+    </div>
+  `);
+  marker.on('click', () => {
+    fetch(`/api/station/${s.id}`)
+      .then(r => r.json())
+      .then(d => {
+        const r = d.readings;
+        document.getElementById(`popup-data-${s.id}`).innerHTML =
+          `BOD: <b>${r.BOD}</b> mg/L &nbsp; DO: <b>${r.DO}</b> mg/L<br>
+           COD: <b>${r.COD}</b> mg/L &nbsp; pH: <b>${r.pH}</b><br>
+           Coliform: <b>${r.Coliform}</b> MPN/100ml`;
+      });
+  });
+});
+
+// Draw river path
+const riverPath = [
+  [30.99,79.07],[29.95,78.16],[26.46,80.33],
+  [25.44,81.84],[25.32,83.01],[25.59,85.13],
+  [25.25,86.98],[22.56,88.36]
+];
+L.polyline(riverPath, { color: '#3b82f6', weight: 3, opacity: 0.7 }).addTo(map);
+
+// ── Trend Chart ──
+let trendChart;
+function loadTrend() {
+  const sid = document.getElementById('trendStation').value;
+  fetch(`/api/trend/${sid}`)
+    .then(r => r.json())
+    .then(d => {
+      if (trendChart) trendChart.destroy();
+      trendChart = new Chart(document.getElementById('trendChart'), {
+        type: 'line',
+        data: {
+          labels: d.labels,
+          datasets: [
+            { label: 'BOD',      data: d.BOD,      borderColor: '#22c55e', backgroundColor: '#22c55e22', tension: 0.4, pointRadius: 3 },
+            { label: 'CO/COD',   data: d.COD,      borderColor: '#eab308', backgroundColor: '#eab30822', tension: 0.4, pointRadius: 3 },
+            { label: 'Coliform', data: d.Coliform, borderColor: '#f97316', backgroundColor: '#f9731622', tension: 0.4, pointRadius: 3, yAxisID: 'y2' },
+          ]
+        },
+        options: {
+          responsive: true, maintainAspectRatio: true,
+          plugins: { legend: { display: false } },
+          scales: {
+            x:  { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2740' } },
+            y:  { ticks: { color: '#64748b', font: { size: 10 } }, grid: { color: '#1e2740' }, title: { display: true, text: 'mg/L', color: '#475569', font:{size:9} } },
+            y2: { position: 'right', ticks: { color: '#64748b', font: { size: 10 } }, grid: { drawOnChartArea: false }, title: { display: true, text: 'MPN/100ml', color: '#475569', font:{size:9} } }
+          }
+        }
+      });
+    });
+}
+loadTrend();
+</script>
+{% endblock %}

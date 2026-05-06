@@ -1,0 +1,70 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Ganga Pollution Tracker{% block title %}{% endblock %}</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"></script>
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css">
+</head>
+<body>
+
+<!-- ── TOP NAV ── -->
+<nav class="topnav">
+  <div class="nav-brand">
+    <span class="brand-icon">💧</span>
+    <span class="brand-text">GANGA POLLUTION TRACKER</span>
+  </div>
+
+  <div class="nav-tabs">
+    <a href="/" class="nav-tab {% if active=='dashboard' %}active{% endif %}">
+      <span class="tab-icon">⊞</span> Dashboard
+    </a>
+    <a href="/map" class="nav-tab {% if active=='map' %}active{% endif %}">
+      <span class="tab-icon">🗺</span> Map View
+    </a>
+    <a href="/reports" class="nav-tab {% if active=='reports' %}active{% endif %}">
+      <span class="tab-icon">📄</span> Reports
+    </a>
+    <a href="/data-explorer" class="nav-tab {% if active=='data_explorer' %}active{% endif %}">
+      <span class="tab-icon">📊</span> Data Explorer
+    </a>
+    <a href="/challenges" class="nav-tab {% if active=='challenges' %}active{% endif %}">
+      <span class="tab-icon">🏆</span> Challenges
+    </a>
+  </div>
+
+  <div class="nav-actions">
+    <div class="search-bar">
+      <span>🔍</span>
+      <input type="text" placeholder="Find station..." id="globalSearch" autocomplete="off">
+      <div class="search-dropdown" id="searchDropdown"></div>
+    </div>
+    <div class="icon-btn notif-btn" title="Alerts">
+      🔔
+      <span class="notif-badge">4</span>
+    </div>
+    <div class="avatar" title="Aymaan K.">AK</div>
+  </div>
+</nav>
+
+<!-- ── PAGE CONTENT ── -->
+<main class="page-content">
+  {% block content %}{% endblock %}
+</main>
+
+<!-- ── FOOTER ── -->
+<footer class="page-footer">
+  <span>L3G1 – Group 9 &nbsp;|&nbsp; Ganga Pollution Tracker &nbsp;|&nbsp; IDT Spring 2026</span>
+  <span>Assignment 4 – Part 2 &nbsp;|&nbsp; High-Fidelity Prototype</span>
+</footer>
+
+<!-- ── TOAST NOTIFICATION ── -->
+<div id="toast" class="toast"></div>
+
+<script src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% block scripts %}{% endblock %}
+</body>
+</html>

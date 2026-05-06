@@ -1,0 +1,148 @@
+{% extends "base.html" %}
+{% block title %} – Challenges{% endblock %}
+
+{% block content %}
+<div class="challenges-layout">
+
+  <!-- LEFT: Challenges -->
+  <div class="challenges-main">
+    <div class="page-heading-row">
+      <div>
+        <h2 class="page-heading">Student Challenges</h2>
+        <p class="page-sub">Earn points by submitting creative cleanup solutions. Human creativity wins here — not AI.</p>
+      </div>
+      <div class="points-badge">Your Points: <span id="myPoints">0</span> 🏆</div>
+    </div>
+
+    <div class="challenges-grid">
+      {% for ch in challenges %}
+      <div class="challenge-card c-{{ ch.color }}">
+        <div class="ch-card-top">
+          <span class="ch-tag ch-tag-{{ ch.color }}">{{ ch.tag }}</span>
+          <span class="ch-pts">+{{ ch.pts }} pts</span>
+        </div>
+        <h3 class="ch-title">{{ ch.title }}</h3>
+        <p class="ch-desc">{{ ch.desc }}</p>
+        <div class="ch-meta">
+          <span>💬 {{ ch.submissions }} solutions</span>
+          <span>⏱ {{ ch.deadline }}</span>
+        </div>
+        <div class="ch-submit-area" id="submitArea-{{ ch.id }}">
+          <textarea class="idea-input" id="idea-{{ ch.id }}" placeholder="Type your creative solution here... Think locally, think practically!"></textarea>
+          <button class="btn-primary" onclick="submitIdea({{ ch.id }}, {{ ch.pts }})">Submit Idea →</button>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Submission history -->
+    <div class="sidebar-label" style="margin-top:24px">YOUR SUBMISSIONS</div>
+    <div id="mySubmissions" class="submissions-list">
+      <div style="color:#475569;padding:16px 0">No submissions yet. Submit an idea above!</div>
+    </div>
+  </div>
+
+  <!-- RIGHT: Leaderboard -->
+  <aside class="leaderboard-sidebar">
+    <div class="sidebar-label">LEADERBOARD</div>
+    <div class="lb-period-tabs">
+      <button class="lb-tab active">This Week</button>
+      <button class="lb-tab">All Time</button>
+    </div>
+
+    <div class="lb-list">
+      {% for p in leaderboard %}
+      <div class="lb-row {% if p.rank <= 3 %}lb-top{% endif %}">
+        <div class="lb-rank
+          {% if p.rank == 1 %} rank-gold
+          {% elif p.rank == 2 %} rank-silver
+          {% elif p.rank == 3 %} rank-bronze
+          {% endif %}">{{ p.rank }}</div>
+        <div class="lb-avatar">{{ p.name[0] }}</div>
+        <div class="lb-info">
+          <div class="lb-name">{{ p.name }}</div>
+          <div class="lb-meta">{{ p.solved }} solved
+            {% if p.streak > 0 %} · 🔥{{ p.streak }} streak{% endif %}
+          </div>
+        </div>
+        <div class="lb-pts">{{ p.pts }} <span style="font-size:9px;color:#475569">pts</span></div>
+      </div>
+      {% endfor %}
+    </div>
+
+    <!-- Progress bar toward next rank -->
+    <div class="sidebar-label" style="margin-top:16px">YOUR RANK</div>
+    <div class="rank-progress-card">
+      <div style="font-size:11px;color:#94a3b8">You need <b style="color:#3b82f6">275 more pts</b> to reach Rank #3</div>
+      <div class="rank-progress-bar">
+        <div class="rank-progress-fill" style="width:0%"></div>
+      </div>
+      <div style="font-size:10px;color:#475569;margin-top:4px">0 / 275 pts</div>
+    </div>
+
+    <!-- SCAMPER reminder -->
+    <div class="sidebar-label" style="margin-top:16px">SCAMPER HINTS</div>
+    <div class="scamper-card">
+      <div class="scamper-row"><b style="color:#3b82f6">S</b> Substitute manual cleaning with IoT sensors</div>
+      <div class="scamper-row"><b style="color:#22c55e">C</b> Combine student data + government APIs</div>
+      <div class="scamper-row"><b style="color:#eab308">A</b> Adapt for other polluted rivers (Nile, UAE)</div>
+      <div class="scamper-row"><b style="color:#f97316">M</b> Modify: mobile-first big buttons + daily challenges</div>
+      <div class="scamper-row"><b style="color:#a855f7">P</b> Put to use: university sustainability portfolios</div>
+      <div class="scamper-row"><b style="color:#ef4444">E</b> Eliminate login barrier for students</div>
+      <div class="scamper-row"><b style="color:#ec4899">R</b> Reverse: students set challenges for AI to solve</div>
+    </div>
+  </aside>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let myPoints = 0;
+const submissions = [];
+
+function submitIdea(challengeId, pts) {
+  const idea = document.getElementById(`idea-${challengeId}`).value.trim();
+  if (!idea) { showToast('Please write your idea first!', 'warn'); return; }
+
+  fetch('/api/submit-challenge', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challenge_id: challengeId, pts, idea })
+  })
+  .then(r => r.json())
+  .then(d => {
+    if (d.success) {
+      myPoints += pts;
+      document.getElementById('myPoints').textContent = myPoints;
+      document.querySelector('.rank-progress-fill').style.width = Math.min((myPoints/275)*100, 100) + '%';
+      document.querySelector('.rank-progress-card div:last-child').textContent = `${myPoints} / 275 pts`;
+      showToast(d.message, 'success');
+      document.getElementById(`idea-${challengeId}`).value = '';
+      // Add to submission list
+      submissions.push({ challengeId, pts, idea, time: 'just now' });
+      renderSubmissions();
+    }
+  });
+}
+
+function renderSubmissions() {
+  const el = document.getElementById('mySubmissions');
+  if (!submissions.length) return;
+  el.innerHTML = submissions.map(s => `
+    <div class="submission-item">
+      <div class="sub-meta">Challenge #${s.challengeId} · <span style="color:#22c55e">+${s.pts} pts</span> · ${s.time}</div>
+      <div class="sub-idea">"${s.idea.substring(0,120)}${s.idea.length>120?'...':''}"</div>
+    </div>
+  `).reverse().join('');
+}
+
+// Tab switching
+document.querySelectorAll('.lb-tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.lb-tab').forEach(t => t.classList.remove('active'));
+    tab.classList.add('active');
+  });
+});
+</script>
+{% endblock %}

@@ -1,0 +1,161 @@
+{% extends "base.html" %}
+{% block title %} – Map View{% endblock %}
+
+{% block content %}
+<div class="map-page-layout">
+
+  <div class="map-controls-panel">
+    <div class="sidebar-label">FILTER STATIONS</div>
+
+    <div class="filter-group">
+      <label>Status</label>
+      <div class="filter-chips">
+        <button class="chip active" data-status="all">All</button>
+        <button class="chip" data-status="good" style="--chip-color:#22c55e">Good</button>
+        <button class="chip" data-status="moderate" style="--chip-color:#eab308">Moderate</button>
+        <button class="chip" data-status="poor" style="--chip-color:#f97316">Poor</button>
+        <button class="chip" data-status="verypoor" style="--chip-color:#ef4444">Very Poor</button>
+      </div>
+    </div>
+
+    <div class="filter-group">
+      <label>State</label>
+      <select id="stateFilter" onchange="filterMarkers()">
+        <option value="all">All States</option>
+        <option>Uttarakhand</option>
+        <option>Uttar Pradesh</option>
+        <option>Bihar</option>
+        <option>West Bengal</option>
+      </select>
+    </div>
+
+    <div class="sidebar-label" style="margin-top:16px">STATION LIST</div>
+    <div class="station-list" id="stationList">
+      {% for s in stations %}
+      <div class="station-list-item" onclick="focusStation({{ s.lat }}, {{ s.lng }}, {{ s.id }})" data-status="{{ s.status }}" data-state="{{ s.state }}">
+        <span class="status-dot scolor-{{ s.status }}"></span>
+        <div>
+          <div class="slist-name">{{ s.name }}</div>
+          <div class="slist-state">{{ s.state }}</div>
+        </div>
+        <span class="slist-badge scolor-{{ s.status }}">{{ s.status }}</span>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+
+  <!-- Full Map -->
+  <div id="fullMap" style="flex:1;height:100%"></div>
+
+  <!-- Station Detail Side Panel -->
+  <div class="station-detail-panel" id="stationDetail">
+    <div class="detail-placeholder">
+      <span style="font-size:32px">📍</span>
+      <div style="margin-top:8px;color:#475569">Click a station to see live readings</div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+const statusColor = { good:'#22c55e', moderate:'#eab308', poor:'#f97316', verypoor:'#ef4444' };
+const stations = {{ stations | tojson }};
+let markers = [];
+
+const map = L.map('fullMap').setView([26.5, 82], 5);
+L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
+  { attribution:'© OpenStreetMap © CARTO', maxZoom:18 }).addTo(map);
+
+L.polyline([[30.99,79.07],[29.95,78.16],[26.46,80.33],[25.44,81.84],
+  [25.32,83.01],[25.59,85.13],[25.25,86.98],[22.56,88.36]],
+  { color:'#3b82f6', weight:4, opacity:0.7 }).addTo(map);
+
+stations.forEach(s => {
+  const m = L.circleMarker([s.lat, s.lng], {
+    radius: 10, fillColor: statusColor[s.status],
+    color: '#0f1117', weight: 2, fillOpacity: 0.9
+  }).addTo(map);
+  m.bindTooltip(`<b>${s.name}</b><br>${s.state}`, { className:'dark-tooltip' });
+  m.on('click', () => loadStationDetail(s.id));
+  markers.push({ marker: m, status: s.status, state: s.state });
+});
+
+function focusStation(lat, lng, id) {
+  map.setView([lat, lng], 9, { animate: true });
+  loadStationDetail(id);
+}
+
+let detailChart;
+function loadStationDetail(id) {
+  fetch(`/api/station/${id}`)
+    .then(r => r.json())
+    .then(d => {
+      const s = d.station, r = d.readings;
+      const statusLabel = {good:'Good',moderate:'Moderate',poor:'Poor',verypoor:'Very Poor'};
+      document.getElementById('stationDetail').innerHTML = `
+        <div class="detail-header">
+          <span class="status-dot scolor-${s.status}" style="width:12px;height:12px"></span>
+          <div>
+            <div class="detail-name">${s.name}</div>
+            <div class="detail-state">${s.state} · ${statusLabel[s.status]||s.status}</div>
+          </div>
+        </div>
+        <div class="readings-grid">
+          ${Object.entries(r).map(([k,v]) => `
+            <div class="reading-tile">
+              <div class="rtile-val">${v}</div>
+              <div class="rtile-key">${k}</div>
+            </div>
+          `).join('')}
+        </div>
+        <canvas id="detailChart" height="140"></canvas>
+      `;
+      fetch(`/api/trend/${id}`).then(r=>r.json()).then(td => {
+        if (detailChart) detailChart.destroy();
+        detailChart = new Chart(document.getElementById('detailChart'), {
+          type: 'bar',
+          data: {
+            labels: td.labels,
+            datasets: [
+              { label:'BOD', data: td.BOD, backgroundColor:'#22c55e88', borderColor:'#22c55e', borderWidth:1 },
+              { label:'COD', data: td.COD, backgroundColor:'#eab30888', borderColor:'#eab308', borderWidth:1 },
+            ]
+          },
+          options: {
+            responsive:true, plugins:{ legend:{ labels:{ color:'#94a3b8', font:{size:10} } } },
+            scales:{ x:{ ticks:{color:'#64748b'}, grid:{color:'#1e2740'} }, y:{ticks:{color:'#64748b'},grid:{color:'#1e2740'}} }
+          }
+        });
+      });
+    });
+}
+
+function filterMarkers() {
+  const state = document.getElementById('stateFilter').value;
+  const activeChip = document.querySelector('.chip.active')?.dataset.status || 'all';
+  markers.forEach((m, i) => {
+    const s = stations[i];
+    const showState  = state === 'all' || s.state === state;
+    const showStatus = activeChip === 'all' || s.status === activeChip;
+    if (showState && showStatus) m.marker.addTo(map);
+    else m.marker.remove();
+  });
+  // Filter sidebar list
+  document.querySelectorAll('.station-list-item').forEach(el => {
+    const showState  = state === 'all' || el.dataset.state === state;
+    const showStatus = activeChip === 'all' || el.dataset.status === activeChip;
+    el.style.display = showState && showStatus ? 'flex' : 'none';
+  });
+}
+
+document.querySelectorAll('.chip').forEach(btn => {
+  btn.addEventListener('click', () => {
+    document.querySelectorAll('.chip').forEach(b => b.classList.remove('active'));
+    btn.classList.add('active');
+    filterMarkers();
+  });
+});
+</script>
+{% endblock %}

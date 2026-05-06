@@ -1,0 +1,195 @@
+{% extends "base.html" %}
+{% block title %} – Data Explorer{% endblock %}
+
+{% block content %}
+<div class="explorer-layout">
+
+  <div class="explorer-header">
+    <h2 class="page-heading">Data Explorer</h2>
+    <p class="page-sub">Compare parameters across all monitoring stations</p>
+  </div>
+
+  <div class="explorer-controls">
+    <div class="form-group inline">
+      <label>Compare Parameter</label>
+      <select id="expParam" onchange="updateExplorer()">
+        <option value="BOD">BOD (mg/L)</option>
+        <option value="COD">COD (mg/L)</option>
+        <option value="DO">Dissolved Oxygen</option>
+        <option value="Coliform">Coliform (MPN)</option>
+        <option value="pH">pH</option>
+        <option value="Turbidity">Turbidity (NTU)</option>
+      </select>
+    </div>
+    <div class="form-group inline">
+      <label>Chart Type</label>
+      <select id="expChartType" onchange="updateExplorer()">
+        <option value="bar">Bar Chart</option>
+        <option value="horizontalBar">Horizontal Bar</option>
+        <option value="polarArea">Polar Area</option>
+      </select>
+    </div>
+    <div class="form-group inline">
+      <label>Sort By</label>
+      <select id="expSort" onchange="updateExplorer()">
+        <option value="default">Default (upstream→downstream)</option>
+        <option value="asc">Value Ascending</option>
+        <option value="desc">Value Descending</option>
+      </select>
+    </div>
+  </div>
+
+  <div class="explorer-grid">
+    <div class="chart-card explorer-chart-card">
+      <div class="chart-card-title" id="expChartTitle">BOD across all stations</div>
+      <canvas id="explorerChart" height="220"></canvas>
+    </div>
+
+    <div class="chart-card explorer-chart-card">
+      <div class="chart-card-title">Multi-Parameter Radar (All Stations Avg)</div>
+      <canvas id="radarChart" height="220"></canvas>
+    </div>
+  </div>
+
+  <div class="explorer-grid" style="margin-top:16px">
+    <div class="chart-card explorer-chart-card">
+      <div class="chart-card-title">BOD vs COD Scatter</div>
+      <canvas id="scatterChart" height="220"></canvas>
+    </div>
+
+    <div class="chart-card explorer-chart-card">
+      <div class="chart-card-title">DO Level by Station (Safety Threshold = 5 mg/L)</div>
+      <canvas id="doChart" height="220"></canvas>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let explorerChart, radarChart, scatterChart, doChart;
+const COLORS = ['#22c55e','#22c55e','#22c55e','#eab308','#eab308','#f97316','#ef4444','#ef4444'];
+
+fetch('/api/all-readings').then(r => r.json()).then(data => {
+  window._explorerData = data;
+  updateExplorer();
+  buildRadar(data);
+  buildScatter(data);
+  buildDO(data);
+});
+
+function updateExplorer() {
+  const data   = window._explorerData;
+  if (!data) return;
+  const param  = document.getElementById('expParam').value;
+  const type   = document.getElementById('expChartType').value;
+  const sort   = document.getElementById('expSort').value;
+
+  let rows = data.map(d => ({ name: d.station, val: d[param] }));
+  if (sort === 'asc')  rows.sort((a,b) => a.val - b.val);
+  if (sort === 'desc') rows.sort((a,b) => b.val - a.val);
+
+  document.getElementById('expChartTitle').textContent = `${param} across all stations`;
+
+  const bgColors = rows.map(r => {
+    const idx = data.findIndex(d => d.station === r.name);
+    return COLORS[idx] || '#3b82f6';
+  });
+
+  if (explorerChart) explorerChart.destroy();
+  const chartType = type === 'horizontalBar' ? 'bar' : type;
+  const indexAxis  = type === 'horizontalBar' ? 'y' : 'x';
+
+  explorerChart = new Chart(document.getElementById('explorerChart'), {
+    type: chartType,
+    data: {
+      labels: rows.map(r => r.name),
+      datasets: [{ label: param, data: rows.map(r => r.val), backgroundColor: bgColors + 'cc', borderColor: bgColors, borderWidth: 1 }]
+    },
+    options: {
+      indexAxis,
+      responsive: true,
+      plugins: { legend: { display: false } },
+      scales: chartType === 'polarArea' ? {} : {
+        x: { ticks: { color: '#64748b', font:{size:9} }, grid: { color: '#1e2740' } },
+        y: { ticks: { color: '#64748b', font:{size:9} }, grid: { color: '#1e2740' } }
+      }
+    }
+  });
+}
+
+function buildRadar(data) {
+  const params = ['BOD','COD','DO','pH','Turbidity'];
+  const avg = p => (data.reduce((s,d) => s + d[p], 0) / data.length).toFixed(1);
+  if (radarChart) radarChart.destroy();
+  radarChart = new Chart(document.getElementById('radarChart'), {
+    type: 'radar',
+    data: {
+      labels: params,
+      datasets: [{
+        label: 'Avg',
+        data: params.map(avg),
+        backgroundColor: '#3b82f633',
+        borderColor: '#3b82f6',
+        pointBackgroundColor: '#3b82f6',
+        borderWidth: 2
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#94a3b8' } } },
+      scales: { r: { ticks: { backdropColor: 'transparent', color: '#64748b' }, grid: { color: '#1e2740' }, pointLabels: { color: '#94a3b8' } } }
+    }
+  });
+}
+
+function buildScatter(data) {
+  if (scatterChart) scatterChart.destroy();
+  scatterChart = new Chart(document.getElementById('scatterChart'), {
+    type: 'scatter',
+    data: {
+      datasets: [{
+        label: 'BOD vs COD',
+        data: data.map(d => ({ x: d.BOD, y: d.COD, label: d.station })),
+        backgroundColor: COLORS,
+        pointRadius: 8,
+      }]
+    },
+    options: {
+      responsive: true,
+      plugins: {
+        legend: { display: false },
+        tooltip: { callbacks: { label: ctx => `${data[ctx.dataIndex]?.station}: BOD ${ctx.parsed.x}, COD ${ctx.parsed.y}` } }
+      },
+      scales: {
+        x: { title: { display: true, text: 'BOD (mg/L)', color: '#64748b' }, ticks: { color: '#64748b' }, grid: { color: '#1e2740' } },
+        y: { title: { display: true, text: 'COD (mg/L)', color: '#64748b' }, ticks: { color: '#64748b' }, grid: { color: '#1e2740' } }
+      }
+    }
+  });
+}
+
+function buildDO(data) {
+  if (doChart) doChart.destroy();
+  doChart = new Chart(document.getElementById('doChart'), {
+    type: 'bar',
+    data: {
+      labels: data.map(d => d.station),
+      datasets: [
+        { label: 'DO Level', data: data.map(d => d.DO), backgroundColor: data.map(d => d.DO >= 5 ? '#22c55e88' : '#ef444488'), borderColor: data.map(d => d.DO >= 5 ? '#22c55e' : '#ef4444'), borderWidth: 1 },
+        { label: 'Safe Limit (5 mg/L)', data: data.map(() => 5), type: 'line', borderColor: '#eab308', borderDash: [4,4], pointRadius: 0, fill: false, borderWidth: 1.5 }
+      ]
+    },
+    options: {
+      responsive: true,
+      plugins: { legend: { labels: { color: '#94a3b8', font:{size:10} } } },
+      scales: {
+        x: { ticks: { color: '#64748b', font:{size:9} }, grid: { color: '#1e2740' } },
+        y: { ticks: { color: '#64748b' }, grid: { color: '#1e2740' } }
+      }
+    }
+  });
+}
+</script>
+{% endblock %}

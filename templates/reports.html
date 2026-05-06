@@ -1,0 +1,188 @@
+{% extends "base.html" %}
+{% block title %} – Reports{% endblock %}
+
+{% block content %}
+<div class="reports-layout">
+
+  <div class="reports-sidebar">
+    <div class="sidebar-label">GENERATE REPORT</div>
+
+    <div class="report-form">
+      <div class="form-group">
+        <label>Station</label>
+        <select id="rStation">
+          <option value="all">All Stations</option>
+          {% for s in stations %}
+          <option value="{{ s.id }}">{{ s.name }}</option>
+          {% endfor %}
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Parameter</label>
+        <select id="rParam">
+          <option value="BOD">BOD (mg/L)</option>
+          <option value="COD">COD (mg/L)</option>
+          <option value="DO">Dissolved Oxygen</option>
+          <option value="Coliform">Coliform (MPN)</option>
+          <option value="pH">pH</option>
+          <option value="Turbidity">Turbidity (NTU)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Period</label>
+        <select id="rPeriod">
+          <option>Last 7 Days</option>
+          <option>Last 30 Days</option>
+          <option>Last 3 Months</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label>Chart Type</label>
+        <div class="chart-type-btns">
+          <button class="ctype-btn active" data-type="line" onclick="setChartType('line',this)">Line</button>
+          <button class="ctype-btn" data-type="bar" onclick="setChartType('bar',this)">Bar</button>
+          <button class="ctype-btn" data-type="radar" onclick="setChartType('radar',this)">Radar</button>
+        </div>
+      </div>
+      <button class="btn-primary" onclick="generateReport()">Generate Report</button>
+    </div>
+
+    <div class="sidebar-label" style="margin-top:20px">QUICK STATS</div>
+    <div class="quick-stats">
+      <div class="qstat"><div class="qstat-val" style="color:#ef4444">3</div><div class="qstat-lbl">Critical Zones</div></div>
+      <div class="qstat"><div class="qstat-val" style="color:#eab308">2</div><div class="qstat-lbl">Moderate Zones</div></div>
+      <div class="qstat"><div class="qstat-val" style="color:#22c55e">3</div><div class="qstat-lbl">Good Zones</div></div>
+      <div class="qstat"><div class="qstat-val" style="color:#3b82f6">280</div><div class="qstat-lbl">Clean km</div></div>
+    </div>
+  </div>
+
+  <div class="reports-main">
+    <div class="report-header-bar">
+      <div>
+        <h2 class="report-title" id="reportTitle">Select parameters and generate a report</h2>
+        <div class="report-sub" id="reportSub">Choose station, parameter and period from the left panel</div>
+      </div>
+      <button class="btn-outline" onclick="downloadReport()">⬇ Export CSV</button>
+    </div>
+
+    <div class="chart-card big-chart">
+      <canvas id="reportChart" height="260"></canvas>
+      <div class="chart-empty" id="chartEmpty">
+        <span style="font-size:40px">📈</span>
+        <div>Click "Generate Report" to visualise data</div>
+      </div>
+    </div>
+
+    <div class="report-table-wrap">
+      <div class="sidebar-label">DATA TABLE</div>
+      <table class="data-table" id="reportTable">
+        <thead>
+          <tr>
+            <th>Station</th>
+            <th>BOD (mg/L)</th>
+            <th>COD (mg/L)</th>
+            <th>DO (mg/L)</th>
+            <th>pH</th>
+            <th>Coliform (MPN)</th>
+            <th>Turbidity (NTU)</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="tableBody">
+          <tr><td colspan="8" style="text-align:center;color:#475569;padding:24px">Loading station data...</td></tr>
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+let reportChart = null;
+let currentChartType = 'line';
+const stations = {{ stations | tojson }};
+
+// Load table on page load
+fetch('/api/all-readings').then(r => r.json()).then(data => {
+  const tbody = document.getElementById('tableBody');
+  const statusBadge = { good:'badge-good', moderate:'badge-moderate', poor:'badge-poor', verypoor:'badge-verypoor' };
+  tbody.innerHTML = data.map(row => `
+    <tr>
+      <td><b>${row.station}</b><div style="font-size:10px;color:#475569">${row.state}</div></td>
+      <td class="${row.BOD > 6 ? 'cell-warn' : ''}">${row.BOD}</td>
+      <td class="${row.COD > 10 ? 'cell-warn' : ''}">${row.COD}</td>
+      <td class="${row.DO < 5 ? 'cell-warn' : ''}">${row.DO}</td>
+      <td>${row.pH}</td>
+      <td class="${row.Coliform > 500 ? 'cell-warn' : ''}">${row.Coliform}</td>
+      <td>${row.Turbidity}</td>
+      <td><span class="badge ${statusBadge[row.status]||''}">${row.status}</span></td>
+    </tr>
+  `).join('');
+});
+
+function setChartType(type, btn) {
+  currentChartType = type;
+  document.querySelectorAll('.ctype-btn').forEach(b => b.classList.remove('active'));
+  btn.classList.add('active');
+}
+
+function generateReport() {
+  const stationId = document.getElementById('rStation').value;
+  const param     = document.getElementById('rParam').value;
+  const period    = document.getElementById('rPeriod').value;
+
+  const url = stationId === 'all' ? '/api/trend/1' : `/api/trend/${stationId}`;
+  fetch(url).then(r => r.json()).then(d => {
+    document.getElementById('chartEmpty').style.display = 'none';
+
+    const stationName = stationId === 'all' ? 'All Stations' :
+      stations.find(s => s.id == stationId)?.name || '—';
+    document.getElementById('reportTitle').textContent = `${param} — ${stationName}`;
+    document.getElementById('reportSub').textContent   = `${period} · Updated just now`;
+
+    if (reportChart) reportChart.destroy();
+    reportChart = new Chart(document.getElementById('reportChart'), {
+      type: currentChartType === 'radar' ? 'radar' : currentChartType,
+      data: {
+        labels: d.labels,
+        datasets: [{
+          label: param,
+          data: d[param] || d.BOD,
+          borderColor: '#3b82f6',
+          backgroundColor: currentChartType === 'bar' ? '#3b82f688' : '#3b82f622',
+          pointBackgroundColor: '#3b82f6',
+          tension: 0.4,
+          fill: currentChartType !== 'bar',
+          borderWidth: 2,
+        }]
+      },
+      options: {
+        responsive: true,
+        plugins: { legend: { labels: { color: '#94a3b8' } } },
+        scales: currentChartType === 'radar' ? {
+          r: { ticks: { color: '#64748b', backdropColor: 'transparent' }, grid: { color: '#1e2740' }, pointLabels: { color: '#94a3b8' } }
+        } : {
+          x: { ticks: { color: '#64748b' }, grid: { color: '#1e2740' } },
+          y: { ticks: { color: '#64748b' }, grid: { color: '#1e2740' } }
+        }
+      }
+    });
+  });
+}
+
+function downloadReport() {
+  fetch('/api/all-readings').then(r => r.json()).then(data => {
+    const headers = 'Station,State,BOD,COD,DO,pH,Coliform,Turbidity,Status';
+    const rows = data.map(r =>
+      `${r.station},${r.state},${r.BOD},${r.COD},${r.DO},${r.pH},${r.Coliform},${r.Turbidity},${r.status}`
+    );
+    const csv  = [headers, ...rows].join('\n');
+    const blob = new Blob([csv], { type: 'text/csv' });
+    const url  = URL.createObjectURL(blob);
+    const a = document.createElement('a'); a.href = url; a.download = 'ganga_report.csv'; a.click();
+  });
+}
+</script>
+{% endblock %}
