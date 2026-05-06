@@ -1,7 +1,6 @@
 from flask import Flask, render_template, jsonify, request 
 import random
 from datetime import datetime, timedelta
-import numpy as np
 app = Flask(__name__)
 
 # ─── MOCK DATA ───────────────────────────────────────────────────────────────
